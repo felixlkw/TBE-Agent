@@ -30,15 +30,17 @@ export class AIParserService {
   }
 
   /**
-   * 기술규격서 파싱 (.pptx)
+   * 기술규격서 파싱 (.pptx, .pdf, .txt)
    * 
    * @param fileContent - 파일 바이너리 데이터
    * @param fileName - 파일명
    * @returns ParsedTechSpec - 파싱된 규격 데이터
    */
   async parseTechSpec(fileContent: ArrayBuffer, fileName: string): Promise<ParsedTechSpec> {
-    // 파일을 base64로 인코딩
-    const base64 = this.arrayBufferToBase64(fileContent);
+    const mimeType = this.getMimeType(fileName);
+    
+    // 텍스트 파일인 경우 직접 텍스트로 변환
+    const isTextFile = mimeType === 'text/plain';
     
     const prompt = `
 다음은 설비/자재 구매를 위한 기술규격서 문서입니다.
@@ -79,18 +81,35 @@ export class AIParserService {
 `;
 
     try {
-      // AI API 호출 (실제 구현 시)
-      const response = await this.callAIAPI(prompt, base64, this.getMimeType(fileName));
+      let response: string;
+      
+      console.log(`[AI Parser] Parsing tech spec: ${fileName}, MIME: ${mimeType}, isText: ${isTextFile}`);
+      console.log(`[AI Parser] API Provider: ${this.provider}, API Key exists: ${!!this.apiKey}`);
+      
+      if (isTextFile) {
+        // 텍스트 파일은 직접 디코딩해서 전달
+        const decoder = new TextDecoder('utf-8');
+        const text = decoder.decode(fileContent);
+        console.log(`[AI Parser] Text length: ${text.length} chars`);
+        response = await this.callAIAPIText(prompt, text);
+      } else {
+        // 바이너리 파일은 base64 인코딩 후 이미지로 처리
+        const base64 = this.arrayBufferToBase64(fileContent);
+        response = await this.callAIAPI(prompt, base64, mimeType);
+      }
+      
+      console.log(`[AI Parser] Got response, length: ${response.length}`);
       return this.parseJSONResponse<ParsedTechSpec>(response);
     } catch (error) {
-      console.error('Tech spec parsing error:', error);
+      console.error('[AI Parser] Tech spec parsing error:', error);
+      console.error('[AI Parser] Error details:', error instanceof Error ? error.message : String(error));
       // 파싱 실패 시 더미 데이터 반환 (개발용)
       return this.getDummyTechSpec();
     }
   }
 
   /**
-   * 규격입찰서 파싱 (.hwpx, .pdf, .xlsx 등)
+   * 규격입찰서 파싱 (.hwpx, .pdf, .xlsx, .txt 등)
    * 
    * @param fileContent - 파일 바이너리 데이터
    * @param fileName - 파일명
@@ -102,7 +121,8 @@ export class AIParserService {
     fileName: string,
     techSpec: ParsedTechSpec
   ): Promise<ParsedBidSpec> {
-    const base64 = this.arrayBufferToBase64(fileContent);
+    const mimeType = this.getMimeType(fileName);
+    const isTextFile = mimeType === 'text/plain';
     
     // 기술규격서의 모든 항목을 텍스트로 변환
     const specItems = techSpec.specifications
@@ -140,7 +160,19 @@ ${specItems}
 `;
 
     try {
-      const response = await this.callAIAPI(prompt, base64, this.getMimeType(fileName));
+      let response: string;
+      
+      if (isTextFile) {
+        // 텍스트 파일은 직접 디코딩해서 전달
+        const decoder = new TextDecoder('utf-8');
+        const text = decoder.decode(fileContent);
+        response = await this.callAIAPIText(prompt, text);
+      } else {
+        // 바이너리 파일은 base64 인코딩 후 이미지로 처리
+        const base64 = this.arrayBufferToBase64(fileContent);
+        response = await this.callAIAPI(prompt, base64, mimeType);
+      }
+      
       return this.parseJSONResponse<ParsedBidSpec>(response);
     } catch (error) {
       console.error('Bid spec parsing error:', error);
@@ -194,7 +226,22 @@ ${specItems}
   }
 
   /**
-   * AI API 호출 (실제 구현)
+   * AI API 호출 - 텍스트 전용
+   */
+  private async callAIAPIText(prompt: string, text: string): Promise<string> {
+    if (!this.apiKey) {
+      throw new Error('AI API key not configured');
+    }
+
+    if (this.provider === 'openai') {
+      return await this.callOpenAIText(prompt, text);
+    } else {
+      return await this.callGeminiText(prompt, text);
+    }
+  }
+
+  /**
+   * AI API 호출 - 이미지/바이너리
    */
   private async callAIAPI(prompt: string, base64Data: string, mimeType: string): Promise<string> {
     if (!this.apiKey) {
@@ -209,7 +256,39 @@ ${specItems}
   }
 
   /**
-   * OpenAI GPT-4 Vision API 호출
+   * OpenAI API 호출 - 텍스트 전용
+   */
+  private async callOpenAIText(prompt: string, text: string): Promise<string> {
+    const response = await fetch(this.apiEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${this.apiKey}`
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        messages: [
+          {
+            role: 'user',
+            content: `${prompt}\n\n문서 내용:\n${text}`
+          }
+        ],
+        temperature: 0.1,
+        max_tokens: 4096
+      })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(`OpenAI API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+    }
+
+    const result = await response.json();
+    return result.choices?.[0]?.message?.content || '';
+  }
+
+  /**
+   * OpenAI GPT-4 Vision API 호출 - 이미지
    */
   private async callOpenAI(prompt: string, base64Data: string, mimeType: string): Promise<string> {
     const response = await fetch(this.apiEndpoint, {
@@ -252,7 +331,34 @@ ${specItems}
   }
 
   /**
-   * Google Gemini API 호출
+   * Google Gemini API 호출 - 텍스트 전용
+   */
+  private async callGeminiText(prompt: string, text: string): Promise<string> {
+    const response = await fetch(`${this.apiEndpoint}?key=${this.apiKey}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [{
+            text: `${prompt}\n\n문서 내용:\n${text}`
+          }]
+        }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(`Gemini API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+    }
+
+    const result = await response.json();
+    return result.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  }
+
+  /**
+   * Google Gemini API 호출 - 이미지
    */
   private async callGemini(prompt: string, base64Data: string, mimeType: string): Promise<string> {
     const response = await fetch(`${this.apiEndpoint}?key=${this.apiKey}`, {
@@ -314,6 +420,7 @@ ${specItems}
   private getMimeType(fileName: string): string {
     const ext = fileName.split('.').pop()?.toLowerCase();
     const mimeTypes: Record<string, string> = {
+      'txt': 'text/plain',
       'pdf': 'application/pdf',
       'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
