@@ -169,10 +169,7 @@ async function uploadDocument(documentType) {
     statusDiv = document.getElementById('bid-spec-status');
     vendorName = document.getElementById('vendor-name').value.trim();
     
-    if (!vendorName) {
-      showError('업체명을 입력하세요.');
-      return;
-    }
+    // 업체명은 선택사항 (파일에서 자동 추출 가능)
   }
   
   const file = fileInput.files[0];
@@ -290,10 +287,11 @@ async function loadEvaluations() {
   resultsContainer.innerHTML = '<div class="text-center py-8"><i class="fas fa-spinner fa-spin text-3xl text-blue-600"></i></div>';
   
   try {
-    const response = await axios.get(`${API_BASE}/evaluations/project/${projectId}`);
-    const evaluations = response.data.data || [];
+    // 비교 데이터 API로 모든 정보 가져오기
+    const response = await axios.get(`${API_BASE}/evaluations/project/${projectId}/compare`);
+    const compareData = response.data.data;
     
-    if (evaluations.length === 0) {
+    if (!compareData || !compareData.vendors || compareData.vendors.length === 0) {
       resultsContainer.innerHTML = `
         <div class="text-center py-8 text-gray-500">
           <i class="fas fa-clipboard-list text-5xl mb-3"></i>
@@ -303,40 +301,141 @@ async function loadEvaluations() {
       return;
     }
     
-    resultsContainer.innerHTML = `
-      <div class="space-y-4">
-        ${evaluations.map(evaluation => `
-          <div class="border border-gray-200 rounded-lg p-4">
-            <div class="flex justify-between items-start">
-              <div class="flex-1">
-                <h3 class="text-lg font-bold text-gray-800">${escapeHtml(evaluation.vendor_name)}</h3>
-                <p class="text-gray-600 text-sm mt-1">${escapeHtml(evaluation.vendor_address || '주소 미제공')}</p>
-                <p class="text-gray-700 mt-2">${escapeHtml(evaluation.summary_note || '')}</p>
-                <div class="mt-3">
-                  <span class="px-3 py-1 rounded-full text-sm font-medium ${
-                    evaluation.overall_result === 'compliant' 
-                      ? 'bg-green-100 text-green-800' 
-                      : 'bg-red-100 text-red-800'
-                  }">
-                    ${evaluation.overall_result === 'compliant' ? '✓ 적합' : '✗ 부적합'}
-                  </span>
-                </div>
-              </div>
-              <button onclick="viewDetailedEvaluation(${projectId}, '${escapeHtml(evaluation.vendor_name)}')" 
-                class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
-                <i class="fas fa-eye mr-2"></i>상세보기
-              </button>
-            </div>
-          </div>
-        `).join('')}
+    const specifications = compareData.specifications;
+    const vendors = compareData.vendors;
+    
+    // 표 형태로 평가 결과 표시
+    let tableHTML = `
+      <div class="overflow-x-auto">
+        <h3 class="text-xl font-bold mb-4">업체별 규격 비교표</h3>
+        <table class="min-w-full border border-gray-300">
+          <thead class="bg-gray-100">
+            <tr>
+              <th class="px-4 py-3 text-left text-sm font-bold text-gray-700 border-r border-gray-300">카테고리</th>
+              <th class="px-4 py-3 text-left text-sm font-bold text-gray-700 border-r border-gray-300">규격 항목</th>
+              <th class="px-4 py-3 text-left text-sm font-bold text-gray-700 border-r border-gray-300" style="min-width: 200px;">요구 규격</th>
+    `;
+    
+    // 업체명 헤더
+    vendors.forEach(vendor => {
+      const resultClass = vendor.overall_result === 'compliant' ? 'text-green-700' : 'text-red-700';
+      const resultIcon = vendor.overall_result === 'compliant' ? '✓' : '✗';
+      tableHTML += `
+        <th class="px-4 py-3 text-center text-sm font-bold ${resultClass} border-r border-gray-300" style="min-width: 150px;">
+          ${escapeHtml(vendor.vendor_name)}<br>
+          <span class="text-xs font-normal">${resultIcon} ${vendor.overall_result === 'compliant' ? '적합' : '부적합'}</span>
+        </th>
+      `;
+    });
+    
+    tableHTML += `
+            </tr>
+          </thead>
+          <tbody>
+    `;
+    
+    // 카테고리별로 행 생성
+    for (const [category, specs] of Object.entries(specifications)) {
+      specs.forEach((spec, index) => {
+        tableHTML += `<tr class="border-t border-gray-300 hover:bg-gray-50">`;
+        
+        // 카테고리 (첫 번째 항목에만 표시, rowspan 사용)
+        if (index === 0) {
+          tableHTML += `
+            <td rowspan="${specs.length}" class="px-4 py-3 text-sm font-medium text-gray-700 border-r border-gray-300 align-top bg-gray-50">
+              ${escapeHtml(category)}
+            </td>
+          `;
+        }
+        
+        // 규격 항목명
+        tableHTML += `
+          <td class="px-4 py-3 text-sm text-gray-700 border-r border-gray-300">
+            ${escapeHtml(spec.item_name)}
+          </td>
+        `;
+        
+        // 요구 규격
+        tableHTML += `
+          <td class="px-4 py-3 text-sm font-medium text-gray-900 border-r border-gray-300">
+            ${escapeHtml(spec.item_value)}
+          </td>
+        `;
+        
+        // 각 업체의 응답
+        vendors.forEach(vendor => {
+          const vendorSpec = vendor.categories[category]?.find(v => v.item_name === spec.item_name);
+          if (vendorSpec) {
+            const isCompliant = vendorSpec.is_compliant === 1 || vendorSpec.is_compliant === true;
+            const bgClass = isCompliant ? 'bg-green-50' : 'bg-red-50';
+            const textClass = isCompliant ? 'text-green-700' : 'text-red-700';
+            const icon = isCompliant ? '✓' : '✗';
+            
+            tableHTML += `
+              <td class="px-4 py-3 text-sm ${bgClass} ${textClass} border-r border-gray-300 text-center">
+                <span class="mr-1">${icon}</span>
+                ${escapeHtml(vendorSpec.response_value || '-')}
+              </td>
+            `;
+          } else {
+            tableHTML += `
+              <td class="px-4 py-3 text-sm text-gray-400 border-r border-gray-300 text-center">
+                -
+              </td>
+            `;
+          }
+        });
+        
+        tableHTML += `</tr>`;
+      });
+    }
+    
+    tableHTML += `
+          </tbody>
+        </table>
       </div>
       
-      <div class="mt-6 flex justify-end">
+      <div class="mt-6 p-4 bg-blue-50 rounded-lg">
+        <h4 class="font-bold text-gray-800 mb-2">평가 요약</h4>
+        <div class="space-y-1 text-sm">
+    `;
+    
+    // 평가 요약
+    vendors.forEach(vendor => {
+      const isCompliant = vendor.overall_result === 'compliant';
+      const icon = isCompliant ? '✓' : '✗';
+      const color = isCompliant ? 'text-green-700' : 'text-red-700';
+      
+      // 부적합 항목 수집
+      let nonCompliantItems = [];
+      for (const [category, specs] of Object.entries(vendor.categories)) {
+        specs.forEach(spec => {
+          if (spec.is_compliant !== 1 && spec.is_compliant !== true) {
+            nonCompliantItems.push(`${spec.item_name}: ${spec.response_value}`);
+          }
+        });
+      }
+      
+      tableHTML += `
+        <p class="${color} font-medium">
+          ${icon} <strong>${escapeHtml(vendor.vendor_name)}</strong>: 
+          ${isCompliant ? '적합 (모든 규격 만족)' : '부적합 (' + nonCompliantItems.join(', ') + ')'}
+        </p>
+      `;
+    });
+    
+    tableHTML += `
+        </div>
+      </div>
+      
+      <div class="mt-6 flex justify-end gap-2">
         <button onclick="exportEvaluations(${projectId})" class="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700">
           <i class="fas fa-file-excel mr-2"></i>Excel 다운로드
         </button>
       </div>
     `;
+    
+    resultsContainer.innerHTML = tableHTML;
   } catch (error) {
     console.error('Failed to load evaluations:', error);
     resultsContainer.innerHTML = '<p class="text-red-600">평가 결과를 불러오는데 실패했습니다.</p>';

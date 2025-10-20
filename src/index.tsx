@@ -119,8 +119,8 @@ app.get('/', (c) => {
                                     <i class="fas fa-file-alt text-green-500 mr-2"></i>
                                     규격입찰서 (.hwpx, .pdf, .xlsx)
                                 </h3>
-                                <input type="text" id="vendor-name" placeholder="업체명" class="mb-2 w-full border border-gray-300 rounded px-3 py-2">
-                                <input type="file" id="bid-spec-file" accept=".hwpx,.pdf,.xlsx,.xls,.hwp" class="mb-4 w-full">
+                                <input type="text" id="vendor-name" placeholder="업체명 (선택사항 - 파일에서 자동 추출)" class="mb-2 w-full border border-gray-300 rounded px-3 py-2">
+                                <input type="file" id="bid-spec-file" accept=".hwpx,.pdf,.xlsx,.xls,.hwp,.txt" class="mb-4 w-full">
                                 <button onclick="uploadDocument('bid_spec')" class="w-full bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">
                                     업로드 및 평가
                                 </button>

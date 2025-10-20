@@ -26,7 +26,7 @@ documents.post('/upload', async (c) => {
     const file = formData.get('file') as File;
     const projectId = parseInt(formData.get('project_id') as string);
     const documentType = formData.get('document_type') as string;
-    const vendorName = formData.get('vendor_name') as string | undefined;
+    let vendorName = formData.get('vendor_name') as string | undefined;
     
     if (!file || !projectId || !documentType) {
       return c.json<ApiResponse>({
@@ -44,6 +44,20 @@ documents.post('/upload', async (c) => {
       'Content-Type': file.type,
       'Content-Length': file.size.toString()
     });
+    
+    // 규격입찰서인 경우 업체명이 없으면 파일에서 추출 시도
+    if (documentType === 'bid_spec' && !vendorName) {
+      try {
+        const aiParser = new AIParserService(c.env.AI_API_KEY);
+        // 간단하게 업체명만 추출
+        const decoder = new TextDecoder('utf-8');
+        const text = decoder.decode(fileContent);
+        const vendorMatch = text.match(/업체명[:\s]*([^\n]+)/);
+        vendorName = vendorMatch ? vendorMatch[1].trim() : undefined;
+      } catch (e) {
+        console.log('Failed to extract vendor name from file:', e);
+      }
+    }
     
     // 데이터베이스에 문서 정보 저장
     const db = new DatabaseService(c.env.DB);
