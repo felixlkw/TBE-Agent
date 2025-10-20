@@ -103,10 +103,10 @@ app.get('/', (c) => {
                             <!-- 기술규격서 업로드 -->
                             <div class="border-2 border-dashed border-gray-300 rounded-lg p-6">
                                 <h3 class="text-lg font-bold mb-4">
-                                    <i class="fas fa-file-powerpoint text-red-500 mr-2"></i>
-                                    기술규격서 (.pptx)
+                                    <i class="fas fa-file-alt text-red-500 mr-2"></i>
+                                    기술규격서 (.pptx, .pdf)
                                 </h3>
-                                <input type="file" id="tech-spec-file" accept=".pptx,.ppt" class="mb-4 w-full">
+                                <input type="file" id="tech-spec-file" accept=".pptx,.ppt,.pdf" class="mb-4 w-full">
                                 <button onclick="uploadDocument('tech_spec')" class="w-full bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
                                     업로드 및 파싱
                                 </button>
