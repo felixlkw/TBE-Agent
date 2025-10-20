@@ -137,9 +137,53 @@ ${specItems}
       return this.parseJSONResponse<ParsedBidSpec>(response);
     } catch (error) {
       console.error('Bid spec parsing error:', error);
-      // 파싱 실패 시 더미 데이터 반환 (개발용)
-      return this.getDummyBidSpec();
+      // 파싱 실패 시 텍스트 파일을 간단 파싱 시도 (개발용)
+      try {
+        return this.parseTextFileFallback(fileContent, techSpec);
+      } catch (fallbackError) {
+        console.error('Fallback parsing error:', fallbackError);
+        return this.getDummyBidSpec();
+      }
     }
+  }
+
+  /**
+   * 텍스트 파일 간단 파싱 (AI API 없을 때 대체용)
+   */
+  private parseTextFileFallback(fileContent: ArrayBuffer, techSpec: ParsedTechSpec): ParsedBidSpec {
+    // ArrayBuffer를 텍스트로 변환
+    const decoder = new TextDecoder('utf-8');
+    const text = decoder.decode(fileContent);
+    
+    // 업체명 추출
+    const vendorMatch = text.match(/업체명[:\s]*([^\n]+)/);
+    const vendorName = vendorMatch ? vendorMatch[1].trim() : '알 수 없는 업체';
+    
+    // 주소 추출
+    const addressMatch = text.match(/주소[:\s]*([^\n]+)/);
+    const vendorAddress = addressMatch ? addressMatch[1].trim() : '';
+    
+    // 규격 항목별 응답 추출
+    const specifications = techSpec.specifications
+      .flatMap(cat => cat.items)
+      .map(item => {
+        // 항목명으로 값 찾기
+        const regex = new RegExp(`${item.name}[:\\s]*([^\\n]+)`, 'i');
+        const match = text.match(regex);
+        const responseValue = match ? match[1].trim() : '';
+        
+        return {
+          item_name: item.name,
+          response_value: responseValue,
+          notes: ''
+        };
+      });
+    
+    return {
+      vendor_name: vendorName,
+      vendor_address: vendorAddress,
+      specifications
+    };
   }
 
   /**
