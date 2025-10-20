@@ -2,6 +2,8 @@
 export type Bindings = {
   DB: D1Database;
   STORAGE: R2Bucket;
+  AI_API_KEY?: string;
+  AI_API_PROVIDER?: string;
 }
 
 // Project types

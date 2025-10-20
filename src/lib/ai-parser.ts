@@ -14,12 +14,19 @@ import type { ParsedTechSpec, ParsedBidSpec } from '../types';
 export class AIParserService {
   private apiKey: string;
   private apiEndpoint: string;
+  private provider: string;
 
-  constructor(apiKey?: string) {
+  constructor(apiKey?: string, provider?: string) {
     // 환경변수에서 API 키 가져오기
     this.apiKey = apiKey || '';
-    // 기본적으로 Gemini API 사용 (변경 가능)
-    this.apiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+    this.provider = provider || 'openai'; // 기본값을 openai로 설정
+    
+    // API 엔드포인트 설정
+    if (this.provider === 'openai') {
+      this.apiEndpoint = 'https://api.openai.com/v1/chat/completions';
+    } else {
+      this.apiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+    }
   }
 
   /**
@@ -194,7 +201,60 @@ ${specItems}
       throw new Error('AI API key not configured');
     }
 
-    // Gemini API 호출 예시
+    if (this.provider === 'openai') {
+      return await this.callOpenAI(prompt, base64Data, mimeType);
+    } else {
+      return await this.callGemini(prompt, base64Data, mimeType);
+    }
+  }
+
+  /**
+   * OpenAI GPT-4 Vision API 호출
+   */
+  private async callOpenAI(prompt: string, base64Data: string, mimeType: string): Promise<string> {
+    const response = await fetch(this.apiEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${this.apiKey}`
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o', // gpt-4o는 이미지와 텍스트를 모두 처리 가능
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: prompt
+              },
+              {
+                type: 'image_url',
+                image_url: {
+                  url: `data:${mimeType};base64,${base64Data}`
+                }
+              }
+            ]
+          }
+        ],
+        temperature: 0.1,
+        max_tokens: 4096
+      })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(`OpenAI API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+    }
+
+    const result = await response.json();
+    return result.choices?.[0]?.message?.content || '';
+  }
+
+  /**
+   * Google Gemini API 호출
+   */
+  private async callGemini(prompt: string, base64Data: string, mimeType: string): Promise<string> {
     const response = await fetch(`${this.apiEndpoint}?key=${this.apiKey}`, {
       method: 'POST',
       headers: {
@@ -220,7 +280,7 @@ ${specItems}
     });
 
     if (!response.ok) {
-      throw new Error(`AI API error: ${response.statusText}`);
+      throw new Error(`Gemini API error: ${response.statusText}`);
     }
 
     const result = await response.json();

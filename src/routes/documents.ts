@@ -115,8 +115,8 @@ documents.post('/:documentId/parse-tech-spec', async (c) => {
     const fileContent = await fileObject.arrayBuffer();
     
     // AI 파싱 (환경변수에서 API 키 가져오기)
-    // 실제 배포 시 .dev.vars 파일에 AI_API_KEY 설정 필요
-    const aiParser = new AIParserService(c.env.AI_API_KEY);
+    // 실제 배포 시 .dev.vars 파일에 AI_API_KEY, AI_API_PROVIDER 설정 필요
+    const aiParser = new AIParserService(c.env.AI_API_KEY, c.env.AI_API_PROVIDER || 'openai');
     const parsed = await aiParser.parseTechSpec(fileContent, document.file_name);
     
     // 파싱된 규격을 데이터베이스에 저장
@@ -187,7 +187,7 @@ documents.post('/:documentId/parse-bid-spec', async (c) => {
     }
     
     // AI 파싱
-    const aiParser = new AIParserService(c.env.AI_API_KEY);
+    const aiParser = new AIParserService(c.env.AI_API_KEY, c.env.AI_API_PROVIDER || 'openai');
     
     // 기술규격을 ParsedTechSpec 형식으로 변환
     const techSpecData = {
