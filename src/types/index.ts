@@ -30,6 +30,7 @@ export interface Document {
   file_path: string;
   file_size?: number;
   mime_type?: string;
+  file_content?: string; // base64 encoded content (fallback when R2 is not available)
   uploaded_at: string;
   parsed_at?: string;
 }

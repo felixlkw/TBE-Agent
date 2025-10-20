@@ -35,21 +35,33 @@ documents.post('/upload', async (c) => {
       }, 400);
     }
     
-    // 파일을 R2 스토리지에 업로드
-    const storage = new StorageService(c.env.STORAGE);
+    // 파일 내용 읽기
     const fileContent = await file.arrayBuffer();
+    
+    // 파일을 R2 스토리지에 업로드 시도 (R2가 있는 경우)
+    const storage = new StorageService(c.env.STORAGE);
     const fileKey = storage.generateKey(projectId, documentType, file.name);
     
-    await storage.uploadFile(fileKey, fileContent, {
-      'Content-Type': file.type,
-      'Content-Length': file.size.toString()
-    });
+    try {
+      await storage.uploadFile(fileKey, fileContent, {
+        'Content-Type': file.type,
+        'Content-Length': file.size.toString()
+      });
+    } catch (e) {
+      console.log('R2 upload skipped (R2 not available), using D1 fallback');
+    }
+    
+    // 파일 내용을 base64로 인코딩 (D1 저장용)
+    const bytes = new Uint8Array(fileContent);
+    let binaryString = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binaryString += String.fromCharCode(bytes[i]);
+    }
+    const base64Content = btoa(binaryString);
     
     // 규격입찰서인 경우 업체명이 없으면 파일에서 추출 시도
     if (documentType === 'bid_spec' && !vendorName) {
       try {
-        const aiParser = new AIParserService(c.env.AI_API_KEY);
-        // 간단하게 업체명만 추출
         const decoder = new TextDecoder('utf-8');
         const text = decoder.decode(fileContent);
         const vendorMatch = text.match(/업체명[:\s]*([^\n]+)/);
@@ -59,7 +71,7 @@ documents.post('/upload', async (c) => {
       }
     }
     
-    // 데이터베이스에 문서 정보 저장
+    // 데이터베이스에 문서 정보 및 내용 저장
     const db = new DatabaseService(c.env.DB);
     const documentId = await db.createDocument({
       project_id: projectId,
@@ -68,7 +80,8 @@ documents.post('/upload', async (c) => {
       file_name: file.name,
       file_path: fileKey,
       file_size: file.size,
-      mime_type: file.type
+      mime_type: file.type,
+      file_content: base64Content // D1에 파일 내용 저장
     });
     
     const document = await db.getDocument(documentId);
@@ -103,16 +116,24 @@ documents.post('/:documentId/parse-tech-spec', async (c) => {
       }, 404);
     }
     
-    // R2에서 파일 가져오기
-    const fileObject = await storage.getFile(document.file_path);
-    if (!fileObject) {
-      return c.json<ApiResponse>({
-        success: false,
-        error: 'File not found in storage'
-      }, 404);
-    }
+    // 파일 내용 가져오기 (R2 우선, D1 fallback)
+    let fileContent: ArrayBuffer;
     
-    const fileContent = await fileObject.arrayBuffer();
+    const fileObject = await storage.getFile(document.file_path);
+    if (fileObject) {
+      // R2에서 파일 가져오기
+      fileContent = await fileObject.arrayBuffer();
+    } else {
+      // R2가 없으면 D1에서 가져오기
+      const content = await db.getDocumentContent(documentId);
+      if (!content) {
+        return c.json<ApiResponse>({
+          success: false,
+          error: 'File content not found'
+        }, 404);
+      }
+      fileContent = content;
+    }
     
     // AI 파싱 (환경변수에서 API 키 가져오기)
     // 실제 배포 시 .dev.vars 파일에 AI_API_KEY, AI_API_PROVIDER 설정 필요
@@ -166,16 +187,24 @@ documents.post('/:documentId/parse-bid-spec', async (c) => {
       }, 404);
     }
     
-    // R2에서 파일 가져오기
-    const fileObject = await storage.getFile(document.file_path);
-    if (!fileObject) {
-      return c.json<ApiResponse>({
-        success: false,
-        error: 'File not found in storage'
-      }, 404);
-    }
+    // 파일 내용 가져오기 (R2 우선, D1 fallback)
+    let fileContent: ArrayBuffer;
     
-    const fileContent = await fileObject.arrayBuffer();
+    const fileObject = await storage.getFile(document.file_path);
+    if (fileObject) {
+      // R2에서 파일 가져오기
+      fileContent = await fileObject.arrayBuffer();
+    } else {
+      // R2가 없으면 D1에서 가져오기
+      const content = await db.getDocumentContent(documentId);
+      if (!content) {
+        return c.json<ApiResponse>({
+          success: false,
+          error: 'File content not found'
+        }, 404);
+      }
+      fileContent = content;
+    }
     
     // 프로젝트의 기술규격서 가져오기
     const specifications = await db.listSpecifications(document.project_id);

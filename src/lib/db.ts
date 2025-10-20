@@ -40,10 +40,11 @@ export class DatabaseService {
     file_path: string;
     file_size?: number;
     mime_type?: string;
+    file_content?: string; // base64 encoded file content
   }): Promise<number> {
     const result = await this.db.prepare(`
-      INSERT INTO documents (project_id, document_type, vendor_name, file_name, file_path, file_size, mime_type)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO documents (project_id, document_type, vendor_name, file_name, file_path, file_size, mime_type, file_content)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       data.project_id,
       data.document_type,
@@ -51,9 +52,31 @@ export class DatabaseService {
       data.file_name,
       data.file_path,
       data.file_size || null,
-      data.mime_type || null
+      data.mime_type || null,
+      data.file_content || null
     ).run();
     return result.meta.last_row_id as number;
+  }
+  
+  /**
+   * 파일 내용 가져오기 (D1에서)
+   */
+  async getDocumentContent(id: number): Promise<ArrayBuffer | null> {
+    const result = await this.db.prepare(
+      'SELECT file_content FROM documents WHERE id = ?'
+    ).bind(id).first<{ file_content: string | null }>();
+    
+    if (!result || !result.file_content) {
+      return null;
+    }
+    
+    // base64 디코딩
+    const binaryString = atob(result.file_content);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+    return bytes.buffer;
   }
 
   async getDocument(id: number): Promise<Document | null> {
